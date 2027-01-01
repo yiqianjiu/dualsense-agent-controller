@@ -42,20 +42,37 @@
 | **触控板滑动 / 按压** | 鼠标光标微调 / 左键点击 | `L1 + 按压` = 鼠标右键 |
 | **○（Circle）** | 批准 / 同意 / 确认 | |
 | **×（Cross）** | 拒绝 / 取消 / Esc | |
-| **△（Triangle）** | 发送当前会话 | 自动适配各端 `Ctrl+Enter` / `Enter` |
-| **□（Square）** | 中断 / 停止当前任务 | Antigravity `Ctrl+D`，DSH 双按 `Esc`，Codex `Esc` |
+| **△（Triangle）** | 发送当前会话 | 自动适配各端 `Ctrl/Cmd+Enter` / `Enter` |
+| **□（Square）** | 中断 / 停止当前任务 | Antigravity（Win `Ctrl+D` / macOS `Control+C`），DSH & macOS Codex 双按 `Esc`，Win Codex `Esc` |
 | **十字键 ↑ / ↓** | 弹窗选项上下移动 | |
 | **十字键 ← / →** | 循环切换已打开的 Agent 窗口 | 同步切换白色指示灯 |
-| **L2 / R2** | 切换同一客户端侧边栏会话 | Antigravity `Alt+↑/↓`，Codex `Ctrl+Alt+[/]` |
+| **L2 / R2** | 切换同一客户端侧边栏会话 | Antigravity `Alt/Option+↑/↓`，Codex `Ctrl/Cmd+Alt/Option+[/]` |
 | **Options（右菜单）** | 新建会话 | |
-| **Create（左菜单）** | `Alt + Tab` 秒切上一个窗口 | 方便切去微信/浏览器后秒回 Agent |
-| **L3（左摇杆按压）** | 引用会话历史信息（`Ctrl+L`） | 仅 Antigravity 专属生效 |
+| **Create（左菜单）** | 秒切上一个窗口 | Win `Alt+Tab` / macOS 自动追踪上一个应用 |
+| **L3（左摇杆按压）** | 引用会话历史信息（`Ctrl/Cmd+L`） | 仅 Antigravity 专属生效 |
 | **Mute（静音键）** | 一键锁定 / 解锁手柄 | 橙灯亮起防误触 |
 | **L1 + Options** | 跳转到当前会话底部 | 同步标记已查看 |
-| **L1 + Create** | 清空当前输入框 | `Ctrl+A` → `Backspace` |
+| **L1 + Create** | 清空当前输入框 | `Ctrl/Cmd+A` → `Backspace` |
 | **R1 + × / ○ / △** | 快捷常用语 1 ~ 3 | 无损剪贴板注入，支持自定义文本 |
 | **R1 + Options** | 窗口最大化 / 还原 | 可在设置中自定义为侧边栏快捷键 |
 | **R1 + Create** | 弹出 / 关闭键位速查表 | 再按一次或按 `×` 关闭 |
+
+---
+
+## 快速开始（macOS — Apple Silicon）
+
+### 方式一：独立 App（无需安装 Python）
+1. 前往 [Releases](https://github.com/yiqianjiu/dualsense-agent-controller/releases) 下载 `DualSenseAgentController-macOS-arm64.dmg`（或 `.zip`），将 **`DualSenseAgentController.app`** 拖入「应用程序（Applications）」。
+2. 在 macOS 蓝牙中配对并连接 Sony PS5 DualSense 手柄。
+3. 通过 Spotlight（`Cmd + 空格`）搜索 **`DualSenseAgentController`** 打开（纯菜单栏常驻，不占 Dock 图标）。
+4. **首次运行授权**：在 **系统设置 → 隐私与安全性 → 辅助功能** 中开启 `DualSenseAgentController` 权限（首次切窗/最大化时允许控制 `System Events` 即可）。
+
+### 方式二：源码运行（需 Python 3.11+）
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/python main.py
+```
 
 ---
 

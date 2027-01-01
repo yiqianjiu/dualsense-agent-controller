@@ -5,22 +5,26 @@ import json
 import os
 import sys
 import threading
-import winreg
 from pathlib import Path
 from typing import Any, Callable
+
+from src.platform import is_autostart_enabled, set_autostart
 
 if getattr(sys, "frozen", False):
     APP_DIR = Path(sys.executable).resolve().parent
     RESOURCE_DIR = Path(getattr(sys, "_MEIPASS", APP_DIR))
+    if sys.platform == "darwin":
+        _MAC_CFG_DIR = Path.home() / "Library" / "Application Support" / "DualSenseAgentController"
+        _MAC_CFG_DIR.mkdir(parents=True, exist_ok=True)
+        USER_CONFIG_PATH = _MAC_CFG_DIR / "config.json"
+    else:
+        USER_CONFIG_PATH = APP_DIR / "config.json"
 else:
     APP_DIR = Path(__file__).resolve().parent.parent
     RESOURCE_DIR = APP_DIR
+    USER_CONFIG_PATH = APP_DIR / "config.json"
 
 DEFAULT_CONFIG_PATH = RESOURCE_DIR / "config.default.json"
-USER_CONFIG_PATH = APP_DIR / "config.json"
-
-RUN_REG_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
-RUN_VALUE_NAME = "GamepadAgentController"
 
 MODIFIER_LAYERS = ("single", "l1", "r1")
 MODIFIER_BUTTONS = {
@@ -196,38 +200,3 @@ class ConfigStore:
                 if p.get("id") == action_id:
                     return f"常用语：{p.get('name', action_id)}"
         return action_id or "（未绑定）"
-
-
-def set_autostart(enabled: bool) -> bool:
-    """Register or remove HKCU Run entry without requiring admin privileges."""
-    try:
-        key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_REG_PATH, 0, winreg.KEY_SET_VALUE)
-        with key:
-            if enabled:
-                if getattr(sys, "frozen", False):
-                    cmd = f'"{sys.executable}"'
-                else:
-                    py_exe = Path(sys.executable)
-                    pythonw = py_exe.with_name("pythonw.exe")
-                    exe = str(pythonw if pythonw.exists() else py_exe)
-                    main_py = str(APP_DIR / "main.py")
-                    cmd = f'"{exe}" "{main_py}"'
-                winreg.SetValueEx(key, RUN_VALUE_NAME, 0, winreg.REG_SZ, cmd)
-            else:
-                try:
-                    winreg.DeleteValue(key, RUN_VALUE_NAME)
-                except FileNotFoundError:
-                    pass
-        return True
-    except Exception:
-        return False
-
-
-def is_autostart_enabled() -> bool:
-    try:
-        key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_REG_PATH, 0, winreg.KEY_READ)
-        with key:
-            val, _ = winreg.QueryValueEx(key, RUN_VALUE_NAME)
-            return bool(val)
-    except Exception:
-        return False

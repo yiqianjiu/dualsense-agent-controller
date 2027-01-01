@@ -2,8 +2,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from src import win_control
+from src import platform as os_control
 from src.adapters.base import AgentAdapter
+from src.platform import IS_MACOS, PRIMARY_MOD
 
 
 class GenericDesktopAdapter(AgentAdapter):
@@ -18,10 +19,10 @@ class GenericDesktopAdapter(AgentAdapter):
             "stop_current": ("esc",),
             "option_up": ("up",),
             "option_down": ("down",),
-            "new_chat": ("ctrl", "n"),
+            "new_chat": (PRIMARY_MOD, "n"),
             "prev_session": ("ctrl", "pgup"),
             "next_session": ("ctrl", "pgdn"),
-            "jump_bottom": ("ctrl", "end"),
+            "jump_bottom": ("cmd", "down") if IS_MACOS else ("ctrl", "end"),
             "node_jump_up": ("pgup",),
             "node_jump_down": ("pgdn",),
         }
@@ -34,19 +35,19 @@ class GenericDesktopAdapter(AgentAdapter):
 
             if self.cfg.get("action_hotkeys", {}).get(action):
                 return self.run_configured_action(action, None)
-            win_control.send_hotkey("ctrl", "a")
+            os_control.send_hotkey(PRIMARY_MOD, "a")
             time.sleep(0.025)
-            win_control.send_hotkey("backspace")
+            os_control.send_hotkey("backspace")
             return True
         if action == "toggle_maximize":
             if self.cfg.get("action_hotkeys", {}).get(action):
                 return self.run_configured_action(action, None)
-            return win_control.toggle_window_maximize()
+            return os_control.toggle_window_maximize()
         if action == "mouse_left":
-            win_control.mouse_click("left")
+            os_control.mouse_click("left")
             return True
         if action == "mouse_right":
-            win_control.mouse_click("right")
+            os_control.mouse_click("right")
             return True
         if action == "paste_phrase":
             import time
@@ -54,7 +55,7 @@ class GenericDesktopAdapter(AgentAdapter):
             text = str(payload.get("text", ""))
             auto_send = bool(payload.get("auto_send", True))
             if text:
-                ok = win_control.paste_text_lossless(text, auto_send=False)
+                ok = os_control.paste_text_lossless(text, auto_send=False)
                 if ok and auto_send:
                     time.sleep(0.06)
                     self.execute("send_message")

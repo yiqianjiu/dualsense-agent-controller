@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import copy
+import subprocess
+import sys
 import threading
 import tkinter as tk
+from pathlib import Path
 from tkinter import messagebox, ttk
 from typing import Any, Callable
 
-from src import win_control
+from src import platform as os_control
 from src.adapters.base import STATE_LABELS
 from src.config_store import (
     ACTION_LABELS,
@@ -18,6 +21,8 @@ from src.config_store import (
     is_autostart_enabled,
     set_autostart,
 )
+
+UI_FONT = "PingFang SC" if sys.platform == "darwin" else "Microsoft YaHei UI"
 
 # Interactive button hitboxes on the 520x310 PS5 DualSense schematic canvas
 CANVAS_BUTTONS: list[tuple[str, int, int, int, int, str]] = [
@@ -46,6 +51,19 @@ _SETTINGS_OPEN = False
 _SETTINGS_ROOT: tk.Tk | None = None
 _CHEATSHEET_OPEN = False
 _CHEATSHEET_WIN: tk.Tk | tk.Toplevel | None = None
+_SETTINGS_PROC: subprocess.Popen | None = None
+_CHEATSHEET_PROC: subprocess.Popen | None = None
+
+
+def _build_subprocess_cmd(mode_flag: str, extra_args: list[str] | None = None) -> list[str]:
+    if getattr(sys, "frozen", False):
+        cmd = [sys.executable, mode_flag]
+    else:
+        main_py = str(Path(__file__).resolve().parent.parent.parent / "main.py")
+        cmd = [sys.executable, main_py, mode_flag]
+    if extra_args:
+        cmd.extend(extra_args)
+    return cmd
 
 
 def _build_cheatsheet_content(win: tk.Tk | tk.Toplevel, store: ConfigStore, active_agent_id: str | None) -> None:
@@ -58,11 +76,11 @@ def _build_cheatsheet_content(win: tk.Tk | tk.Toplevel, store: ConfigStore, acti
     header = ttk.Label(
         win,
         text=f"当前生效键位速查（配置：{title_name}）",
-        font=("Microsoft YaHei UI", 12, "bold"),
+        font=(UI_FONT, 12, "bold"),
     )
     header.pack(anchor="w", padx=16, pady=(12, 6))
 
-    text_font = tkfont.Font(root=win, family="Microsoft YaHei UI", size=10)
+    text_font = tkfont.Font(root=win, family=UI_FONT, size=10)
     txt = tk.Text(win, font=text_font, wrap="word", padx=12, pady=10, spacing1=2, spacing3=2)
     txt.pack(fill="both", expand=True, padx=16, pady=(0, 10))
 
@@ -111,13 +129,22 @@ def _build_cheatsheet_content(win: tk.Tk | tk.Toplevel, store: ConfigStore, acti
     win.focus_force()
 
 
+def run_cheatsheet_blocking(store: ConfigStore, active_agent_id: str | None = None) -> None:
+    """Run cheatsheet window on the caller's main thread (used by macOS on-demand subprocess)."""
+    root = tk.Tk()
+    root.title("PS5 手柄键位速查表")
+    root.resizable(True, True)
+    _build_cheatsheet_content(root, store, active_agent_id)
+    root.mainloop()
+
+
 def open_cheatsheet_window(
     store: ConfigStore,
     active_agent_id: str | None = None,
     parent: tk.Misc | None = None,
 ) -> None:
-    """Open cheatsheet safely: as Toplevel inside SettingsUI, or standalone Tk from tray/gamepad."""
-    global _CHEATSHEET_OPEN, _CHEATSHEET_WIN
+    """Open cheatsheet safely: as Toplevel inside SettingsUI, subprocess on macOS, or Tk thread on Windows."""
+    global _CHEATSHEET_OPEN, _CHEATSHEET_WIN, _CHEATSHEET_PROC
 
     def _create_toplevel(master: tk.Misc) -> None:
         global _CHEATSHEET_OPEN, _CHEATSHEET_WIN
@@ -152,6 +179,15 @@ def open_cheatsheet_window(
         _create_toplevel(parent)
         return
 
+    if os_control.IS_MACOS:
+        with _UI_LOCK:
+            if _CHEATSHEET_PROC is not None and _CHEATSHEET_PROC.poll() is None:
+                os_control.focus_window(_CHEATSHEET_PROC.pid)
+                return
+            extra = ["--agent", active_agent_id] if active_agent_id else []
+            _CHEATSHEET_PROC = subprocess.Popen(_build_subprocess_cmd("--ui-cheatsheet", extra))
+        return
+
     with _UI_LOCK:
         if _CHEATSHEET_OPEN:
             return
@@ -182,6 +218,20 @@ def open_cheatsheet_window(
 
 def toggle_cheatsheet_window(store: ConfigStore, active_agent_id: str | None = None) -> None:
     """Open cheatsheet if closed, or close it if already open (works even while SettingsUI is open)."""
+    global _CHEATSHEET_PROC
+    if os_control.IS_MACOS:
+        with _UI_LOCK:
+            proc = _CHEATSHEET_PROC
+            if proc is not None and proc.poll() is None:
+                try:
+                    proc.terminate()
+                except Exception:
+                    pass
+                _CHEATSHEET_PROC = None
+                return
+        open_cheatsheet_window(store, active_agent_id)
+        return
+
     with _UI_LOCK:
         win = _CHEATSHEET_WIN
         is_open = _CHEATSHEET_OPEN
@@ -194,21 +244,55 @@ def toggle_cheatsheet_window(store: ConfigStore, active_agent_id: str | None = N
     open_cheatsheet_window(store, active_agent_id)
 
 
+def run_settings_blocking(
+    store: ConfigStore,
+    get_status_snapshot: Callable[[], dict[str, Any]],
+    on_test_rumble: Callable[[float], None],
+    on_autostart_changed: Callable[[bool], None],
+    on_saved: Callable[[], None] | None = None,
+) -> None:
+    """Run Settings Center on the caller's main thread (used directly by macOS subprocess)."""
+    _launch_settings_tk(store, get_status_snapshot, on_test_rumble, on_autostart_changed, on_saved)
+
+
 def open_settings_window(
     store: ConfigStore,
     get_status_snapshot: Callable[[], dict[str, Any]],
     on_test_rumble: Callable[[float], None],
     on_autostart_changed: Callable[[bool], None],
 ) -> None:
-    """Create lightweight Tkinter settings window on demand; destroy frees all GUI resources."""
-    global _SETTINGS_OPEN
+    """Create lightweight Tkinter settings window on demand; destroy/exit frees all GUI resources."""
+    global _SETTINGS_OPEN, _SETTINGS_PROC
+    if os_control.IS_MACOS:
+        with _UI_LOCK:
+            if _SETTINGS_PROC is not None and _SETTINGS_PROC.poll() is None:
+                os_control.focus_window(_SETTINGS_PROC.pid)
+                return
+            _SETTINGS_PROC = subprocess.Popen(_build_subprocess_cmd("--ui-settings"))
+        return
+
     with _UI_LOCK:
         if _SETTINGS_OPEN:
             return
         _SETTINGS_OPEN = True
 
-    def _run() -> None:
-        global _SETTINGS_OPEN, _SETTINGS_ROOT
+    threading.Thread(
+        target=_launch_settings_tk,
+        args=(store, get_status_snapshot, on_test_rumble, on_autostart_changed, None),
+        name="SettingsUI",
+        daemon=True,
+    ).start()
+
+
+def _launch_settings_tk(
+    store: ConfigStore,
+    get_status_snapshot: Callable[[], dict[str, Any]],
+    on_test_rumble: Callable[[float], None],
+    on_autostart_changed: Callable[[bool], None],
+    on_saved: Callable[[], None] | None = None,
+) -> None:
+    global _SETTINGS_OPEN, _SETTINGS_ROOT
+    if True:
         root = tk.Tk()
         with _UI_LOCK:
             _SETTINGS_ROOT = root
@@ -312,7 +396,7 @@ def open_settings_window(
         canvas.create_rectangle(110, 74, 410, 224, fill="#FFFFFF", outline="#FFFFFF")
         canvas.create_line(110, 74, 410, 74, fill="#B6C0CC", width=2)
         canvas.create_line(175, 224, 345, 224, fill="#B6C0CC", width=2)
-        canvas.create_text(260, 286, text="点击上方任意按键即可在右侧修改绑定", fill="#57606A", font=("Microsoft YaHei UI", 9))
+        canvas.create_text(260, 286, text="点击上方任意按键即可在右侧修改绑定", fill="#57606A", font=(UI_FONT, 9))
 
         rect_ids: dict[str, int] = {}
 
@@ -331,7 +415,7 @@ def open_settings_window(
         right_panel = ttk.LabelFrame(body_keys, text="当前选中按键", padding=12)
         right_panel.pack(side="left", fill="both", expand=True, pady=4)
 
-        sel_btn_lbl = ttk.Label(right_panel, text="", font=("Microsoft YaHei UI", 11, "bold"))
+        sel_btn_lbl = ttk.Label(right_panel, text="", font=(UI_FONT, 11, "bold"))
         sel_btn_lbl.pack(anchor="w", pady=(0, 8))
 
         ttk.Label(right_panel, text="绑定动作：").pack(anchor="w")
@@ -368,7 +452,7 @@ def open_settings_window(
 
         for btn_id, x1, y1, x2, y2, label in CANVAS_BUTTONS:
             rid = canvas.create_rectangle(x1, y1, x2, y2, fill="#EAECEF", outline="#B6C0CC", width=1)
-            tid = canvas.create_text((x1 + x2) // 2, (y1 + y2) // 2, text=label, font=("Microsoft YaHei UI", 8))
+            tid = canvas.create_text((x1 + x2) // 2, (y1 + y2) // 2, text=label, font=(UI_FONT, 8))
             rect_ids[btn_id] = rid
             canvas.tag_bind(rid, "<Button-1>", lambda _e, b=btn_id: _on_select_btn(b))
             canvas.tag_bind(tid, "<Button-1>", lambda _e, b=btn_id: _on_select_btn(b))
@@ -392,7 +476,7 @@ def open_settings_window(
 
         ttk.Button(right_panel, text="清除该键绑定", command=_clear_btn).pack(anchor="w", pady=(0, 12))
 
-        conflict_lbl = ttk.Label(tab_keys, textvariable=conflict_text, wraplength=820, font=("Microsoft YaHei UI", 9))
+        conflict_lbl = ttk.Label(tab_keys, textvariable=conflict_text, wraplength=820, font=(UI_FONT, 9))
         conflict_lbl.pack(anchor="w", pady=(6, 0))
 
         def _on_scope_or_layer_change(_e=None) -> None:
@@ -407,7 +491,7 @@ def open_settings_window(
         tab_phrases = ttk.Frame(notebook, padding=10)
         notebook.add(tab_phrases, text=" 2. 快捷常用语 ")
 
-        phrase_list = tk.Listbox(tab_phrases, width=28, height=16, font=("Microsoft YaHei UI", 10))
+        phrase_list = tk.Listbox(tab_phrases, width=28, height=16, font=(UI_FONT, 10))
         phrase_list.pack(side="left", fill="y", padx=(0, 12))
 
         p_form = ttk.LabelFrame(tab_phrases, text="编辑常用语", padding=12)
@@ -418,7 +502,7 @@ def open_settings_window(
         ttk.Label(p_form, text="短名称：").pack(anchor="w")
         ttk.Entry(p_form, textvariable=p_name_var).pack(fill="x", pady=(2, 8))
         ttk.Label(p_form, text="发送文本内容：").pack(anchor="w")
-        p_text_box = tk.Text(p_form, height=6, font=("Microsoft YaHei UI", 10))
+        p_text_box = tk.Text(p_form, height=6, font=(UI_FONT, 10))
         p_text_box.pack(fill="x", pady=(2, 8))
         ttk.Checkbutton(p_form, text="粘贴后自动按回车发送", variable=p_autosend_var).pack(anchor="w", pady=(0, 10))
 
@@ -532,12 +616,12 @@ def open_settings_window(
             dlg.grab_set()
 
             ttk.Label(dlg, text="双击或选择下方正在运行的桌面窗口，将其添加为可控制目标：").pack(anchor="w", padx=12, pady=(10, 6))
-            win_list = tk.Listbox(dlg, font=("Microsoft YaHei UI", 9))
+            win_list = tk.Listbox(dlg, font=(UI_FONT, 9))
             win_list.pack(fill="both", expand=True, padx=12, pady=(0, 8))
 
-            wins = win_control.list_visible_windows()
+            wins = os_control.list_visible_windows()
             seen_procs: set[str] = set()
-            filtered: list[win_control.WindowInfo] = []
+            filtered: list[os_control.WindowInfo] = []
             for w in wins:
                 if w.process_name.lower() not in seen_procs:
                     seen_procs.add(w.process_name.lower())
@@ -622,13 +706,13 @@ def open_settings_window(
             dlg.transient(root)
             dlg.grab_set()
 
-            left_list = tk.Listbox(dlg, width=28, font=("Microsoft YaHei UI", 9))
+            left_list = tk.Listbox(dlg, width=28, font=(UI_FONT, 9))
             left_list.pack(side="left", fill="y", padx=(12, 8), pady=12)
 
             right_box = ttk.LabelFrame(dlg, text="自定义键盘快捷键", padding=12)
             right_box.pack(side="left", fill="both", expand=True, padx=(0, 12), pady=12)
 
-            cur_act_lbl = ttk.Label(right_box, text="", font=("Microsoft YaHei UI", 10, "bold"))
+            cur_act_lbl = ttk.Label(right_box, text="", font=(UI_FONT, 10, "bold"))
             cur_act_lbl.pack(anchor="w", pady=(0, 8))
 
             hk_var = tk.StringVar()
@@ -668,7 +752,7 @@ def open_settings_window(
                 procs = [p.lower() for p in ag_cfg.get("process_names", [])]
                 kws = [k.lower() for k in ag_cfg.get("title_keywords", [])]
                 excl = [e.lower() for e in ag_cfg.get("exclude_titles", [])]
-                for w in win_control.list_visible_windows():
+                for w in os_control.list_visible_windows():
                     tl = w.title.lower()
                     if any(ex == tl or ex in tl for ex in excl):
                         continue
@@ -696,7 +780,7 @@ def open_settings_window(
                     return
                 from src.status_aggregator import build_adapter
 
-                win_control.focus_window(target_win.hwnd)
+                os_control.focus_window(target_win.hwnd)
                 dlg.after(200, lambda: build_adapter(ag_cfg).execute(ak))
                 status_var.set(f"已向 {ag_cfg.get('name', aid)} 发送测试动作：{al}")
 
@@ -756,6 +840,15 @@ def open_settings_window(
 
         ttk.Checkbutton(tab_hw, text="开机自动启动（最小化到系统托盘）", variable=autostart_var).grid(row=7, column=0, columnspan=2, sticky="w", pady=12)
 
+        if os_control.IS_MACOS:
+            trusted = os_control.check_permissions(prompt=False)
+            perm_text = "✓ 已获得 macOS 辅助功能权限" if trusted else "⚠ 尚未授予 macOS 辅助功能权限（按键模拟将无法生效）"
+            perm_color = "#1A7F37" if trusted else "#C84000"
+            ttk.Label(tab_hw, text=perm_text, foreground=perm_color).grid(row=8, column=0, sticky="w", pady=6)
+            ttk.Button(tab_hw, text="打开辅助功能设置", command=os_control.open_accessibility_settings).grid(
+                row=8, column=1, sticky="w", padx=12
+            )
+
         # ==================== Bottom Save Bar ====================
         bottom = ttk.Frame(root, padding=(12, 4, 12, 10))
         bottom.pack(fill="x")
@@ -785,6 +878,8 @@ def open_settings_window(
             set_autostart(bool(autostart_var.get()))
             on_autostart_changed(bool(autostart_var.get()))
             store.update(working_cfg)
+            if on_saved is not None:
+                on_saved()
             messagebox.showinfo("已保存", "配置已热更新并立即生效！", parent=root)
 
         ttk.Button(bottom, text="保存并立即生效", command=_apply_and_save).pack(side="right", padx=(8, 0))
@@ -801,5 +896,3 @@ def open_settings_window(
                 if _SETTINGS_ROOT is root:
                     _SETTINGS_ROOT = None
                 _SETTINGS_OPEN = False
-
-    threading.Thread(target=_run, name="SettingsUI", daemon=True).start()

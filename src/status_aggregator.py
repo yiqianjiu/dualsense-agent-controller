@@ -4,7 +4,7 @@ import threading
 import time
 from typing import Any, Callable
 
-from src import win_control
+from src import platform as os_control
 from src.adapters.antigravity import AntigravityAdapter
 from src.adapters.base import AgentAdapter, AgentState, STATE_PRIORITY, STATE_RGB
 from src.adapters.codex import CodexAdapter
@@ -104,7 +104,7 @@ class StatusAggregator:
         else:
             idx = 0
         target_adapter, hwnd = online[idx]
-        if win_control.focus_window(hwnd):
+        if os_control.focus_window(hwnd):
             with self._lock:
                 self._active_agent_id = target_adapter.id
             self._push_feedback()
@@ -161,8 +161,8 @@ class StatusAggregator:
     def _loop(self) -> None:
         while not self._stop_event.is_set():
             try:
-                windows = win_control.list_visible_windows()
-                fg = win_control.get_foreground_window_info()
+                windows = os_control.list_visible_windows()
+                fg = os_control.get_foreground_window_info()
 
                 with self._lock:
                     adapters = list(self._adapters)

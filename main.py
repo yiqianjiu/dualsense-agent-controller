@@ -1,43 +1,24 @@
 from __future__ import annotations
 
-import ctypes
+import json
 import queue
 import sys
 import threading
-import time
 from typing import Any
 
-from src import win_control
+from src import platform as os_control
 from src.adapters.base import AgentState, STATE_LABELS, STATE_RGB
 from src.config_store import ConfigStore, is_autostart_enabled, set_autostart
 from src.dualsense_bt import DualSenseBluetooth, DualSenseState
 from src.input_mapper import InputMapper
 from src.status_aggregator import StatusAggregator
-from src.ui.settings_window import open_settings_window, toggle_cheatsheet_window
+from src.ui.settings_window import (
+    open_settings_window,
+    run_cheatsheet_blocking,
+    run_settings_blocking,
+    toggle_cheatsheet_window,
+)
 from src.ui.tray import TrayController
-
-MUTEX_NAME = "Global\\GamepadAgentControllerSingleInstanceMutex"
-WAKE_EVENT_NAME = "Global\\GamepadAgentOpenSettingsEvent"
-EVENT_MODIFY_STATE = 0x0002
-WAIT_OBJECT_0 = 0x00000000
-
-
-def _acquire_single_instance() -> int | None:
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    handle = kernel32.CreateMutexW(None, False, MUTEX_NAME)
-    if ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS
-        return None
-    return handle
-
-
-def _signal_existing_open_settings() -> None:
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    ev = kernel32.OpenEventW(EVENT_MODIFY_STATE, False, WAKE_EVENT_NAME)
-    if ev:
-        try:
-            kernel32.SetEvent(ev)
-        finally:
-            kernel32.CloseHandle(ev)
 
 
 class GamepadAgentApp:
@@ -49,6 +30,7 @@ class GamepadAgentApp:
 
         self._last_rgb: tuple[int, int, int] = STATE_RGB[AgentState.IDLE]
         self._last_player_led: int = 0
+        self._stop_wake_listener: Any = None
         self._action_queue: queue.Queue[str | None] = queue.Queue(maxsize=32)
         self._action_worker = threading.Thread(target=self._action_loop, name="ActionWorker", daemon=True)
 
@@ -66,7 +48,7 @@ class GamepadAgentApp:
             get_hardware_cfg=lambda: self._get_cfg().get("hardware", {}),
             on_action=self._on_action,
             on_scroll=self._on_scroll,
-            on_cursor_move=win_control.move_mouse_rel,
+            on_cursor_move=os_control.move_mouse_rel,
             on_node_jump=self._on_node_jump,
             on_lock_changed=self._on_lock_changed,
         )
@@ -79,6 +61,8 @@ class GamepadAgentApp:
             on_toggle_lock=lambda: self.mapper.set_locked(not self.mapper.locked),
             on_toggle_autostart=self._toggle_autostart,
             on_quit=self.shutdown,
+            needs_permission=(lambda: not os_control.check_permissions(prompt=False)) if os_control.IS_MACOS else None,
+            on_open_accessibility=os_control.open_accessibility_settings if os_control.IS_MACOS else None,
         )
 
     def _get_cfg(self) -> dict[str, Any]:
@@ -134,7 +118,7 @@ class GamepadAgentApp:
         self._refresh_tray_visual()
 
     def _on_scroll(self, delta: int) -> None:
-        win_control.mouse_wheel(delta)
+        os_control.mouse_wheel(delta)
         self.aggregator.mark_active_viewed()
 
     def _on_node_jump(self, direction: int) -> None:
@@ -144,7 +128,7 @@ class GamepadAgentApp:
             adapter.execute(action)
             self.aggregator.mark_active_viewed()
         else:
-            win_control.send_hotkey("pgup" if direction < 0 else "pgdn")
+            os_control.send_hotkey("pgup" if direction < 0 else "pgdn")
 
     def _on_action(self, action: str) -> None:
         try:
@@ -171,7 +155,7 @@ class GamepadAgentApp:
             self.aggregator.cycle_agent(direction)
             return
         if action == "alt_tab":
-            win_control.send_hotkey("alt", "tab")
+            os_control.switch_to_previous_app()
             return
         if action == "open_cheatsheet":
             toggle_cheatsheet_window(self.store, self.aggregator.active_agent_id)
@@ -180,11 +164,11 @@ class GamepadAgentApp:
             self.aggregator.mark_active_viewed()
             return
         if action == "mouse_left":
-            win_control.mouse_click("left")
+            os_control.mouse_click("left")
             self.aggregator.mark_active_viewed()
             return
         if action == "mouse_right":
-            win_control.mouse_click("right")
+            os_control.mouse_click("right")
             return
 
         # Quick phrase lookup
@@ -194,7 +178,7 @@ class GamepadAgentApp:
                 if adapter:
                     ok = adapter.execute("paste_phrase", phrase)
                 else:
-                    ok = win_control.paste_text_lossless(
+                    ok = os_control.paste_text_lossless(
                         str(phrase.get("text", "")), bool(phrase.get("auto_send", True))
                     )
                 if ok:
@@ -240,22 +224,39 @@ class GamepadAgentApp:
         cfg.setdefault("general", {})["autostart"] = new_val
         self.store.update(cfg)
 
-    def _start_wake_listener(self) -> None:
-        self._wake_stop = threading.Event()
-        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-        self._wake_event = kernel32.CreateEventW(None, False, False, WAKE_EVENT_NAME)
-
-        def _wait_loop() -> None:
-            while not self._wake_stop.is_set() and self._wake_event:
-                res = kernel32.WaitForSingleObject(self._wake_event, 1000)
-                if res == WAIT_OBJECT_0 and not self._wake_stop.is_set():
-                    self._open_settings()
-
-        threading.Thread(target=_wait_loop, name="WakeListener", daemon=True).start()
+    def _handle_ipc(self, cmd: str) -> str:
+        if cmd == "CONFIG_RELOADED":
+            new_cfg = self.store.load()
+            self._on_config_reloaded(new_cfg)
+            self._refresh_tray_visual()
+            return "OK"
+        if cmd.startswith("TEST_RUMBLE:"):
+            try:
+                strength = float(cmd.split(":", 1)[1])
+            except ValueError:
+                strength = 0.55
+            self.ds.pulse_rumble(strength=strength, duration_ms=90, count=1)
+            return "OK"
+        if cmd == "GET_PERM":
+            return "1" if os_control.check_permissions(prompt=False) else "0"
+        if cmd == "GET_SNAPSHOT":
+            snap = self.aggregator.get_snapshot()
+            payload = {
+                "active_agent_id": snap.get("active_agent_id"),
+                "online_ids": list(snap.get("online_ids", set())),
+                "states": {k: v.value for k, v in snap.get("states", {}).items()},
+            }
+            return json.dumps(payload, ensure_ascii=False)
+        return ""
 
     def run(self, open_settings_on_start: bool = False) -> None:
+        if os_control.IS_MACOS and not os_control.check_permissions(prompt=False):
+            os_control.check_permissions(prompt=True)
         self._action_worker.start()
-        self._start_wake_listener()
+        self._stop_wake_listener = os_control.start_wake_listener(
+            on_wake=self._open_settings,
+            on_ipc=self._handle_ipc,
+        )
         self.ds.start()
         self.aggregator.start()
         if open_settings_on_start:
@@ -267,25 +268,69 @@ class GamepadAgentApp:
             self._action_queue.put_nowait(None)
         except Exception:
             pass
-        if hasattr(self, "_wake_stop"):
-            self._wake_stop.set()
-        if getattr(self, "_wake_event", None):
+        if callable(self._stop_wake_listener):
             try:
-                ctypes.WinDLL("kernel32", use_last_error=True).CloseHandle(self._wake_event)
+                self._stop_wake_listener()
             except Exception:
                 pass
-            self._wake_event = None
+            self._stop_wake_listener = None
         self.aggregator.stop()
         self.ds.stop()
         self.tray.stop()
 
 
+def _run_ui_subprocess_if_requested(argv: list[str]) -> bool:
+    if "--ui-cheatsheet" in argv:
+        agent_id: str | None = None
+        if "--agent" in argv:
+            idx = argv.index("--agent")
+            if idx + 1 < len(argv):
+                agent_id = argv[idx + 1]
+        run_cheatsheet_blocking(ConfigStore(), agent_id)
+        return True
+
+    if "--ui-settings" in argv:
+        store = ConfigStore()
+
+        def _fetch_snapshot() -> dict[str, Any]:
+            raw = os_control.send_ipc_command("GET_SNAPSHOT")
+            if not raw:
+                return {"online_ids": set(), "states": {}}
+            try:
+                data = json.loads(raw)
+                states = {
+                    k: AgentState(v)
+                    for k, v in data.get("states", {}).items()
+                    if v in {s.value for s in AgentState}
+                }
+                return {
+                    "active_agent_id": data.get("active_agent_id"),
+                    "online_ids": set(data.get("online_ids", [])),
+                    "states": states,
+                }
+            except Exception:
+                return {"online_ids": set(), "states": {}}
+
+        run_settings_blocking(
+            store=store,
+            get_status_snapshot=_fetch_snapshot,
+            on_test_rumble=lambda s: os_control.send_ipc_command(f"TEST_RUMBLE:{s:.2f}"),
+            on_autostart_changed=lambda _en: os_control.send_ipc_command("CONFIG_RELOADED"),
+            on_saved=lambda: os_control.send_ipc_command("CONFIG_RELOADED"),
+        )
+        return True
+
+    return False
+
+
 def main() -> None:
+    if _run_ui_subprocess_if_requested(sys.argv):
+        return
     open_ui = "--settings" in sys.argv
-    mutex = _acquire_single_instance()
-    if mutex is None:
+    lock_handle = os_control.acquire_single_instance()
+    if lock_handle is None:
         if open_ui:
-            _signal_existing_open_settings()
+            os_control.signal_existing_open_settings()
         return
     app = GamepadAgentApp()
     try:

@@ -12,7 +12,7 @@
 
 ## Why DualSense Agent Controller?
 
-When supervising multiple local AI coding/workflow agents simultaneously, you don't always want to stay hunched over a keyboard and mouse. **DualSense Agent Controller** is an ultra-lightweight (~34 MB RAM, <0.25% idle CPU), always-on Windows background utility that turns your Bluetooth PS5 DualSense controller into a tactile, eyes-free remote control for AI agents.
+When supervising multiple local AI coding/workflow agents simultaneously, you don't always want to stay hunched over a keyboard and mouse. **DualSense Agent Controller** is an ultra-lightweight, always-on **Windows & macOS** background utility that turns your Bluetooth PS5 DualSense controller into a tactile, eyes-free remote control for AI agents.
 
 ### Key Highlights
 
@@ -46,20 +46,37 @@ When supervising multiple local AI coding/workflow agents simultaneously, you do
 | **Touchpad Slide / Click** | Fine mouse cursor / Left click | `L1 + Click` = Right click |
 | **○ (Circle)** | Approve / Confirm | |
 | **× (Cross)** | Reject / Cancel / Esc | |
-| **△ (Triangle)** | Send message | Auto-adapts `Ctrl+Enter` / `Enter` per Agent |
-| **□ (Square)** | Stop current generation | Antigravity `Ctrl+D`, DSH `Esc Esc`, Codex `Esc` |
+| **△ (Triangle)** | Send message | Auto-adapts `Ctrl/Cmd+Enter` / `Enter` per Agent |
+| **□ (Square)** | Stop current generation | Antigravity (Win `Ctrl+D` / macOS `Control+C`), DSH & macOS Codex `Esc Esc`, Win Codex `Esc` |
 | **D-Pad ↑ / ↓** | Move dialog selection up / down | |
 | **D-Pad ← / →** | Cycle open Agent windows | Switches focus & white player LEDs |
-| **L2 / R2** | Switch sidebar conversation | Antigravity `Alt+↑/↓`, Codex `Ctrl+Alt+[/]` |
+| **L2 / R2** | Switch sidebar conversation | Antigravity `Alt/Option+↑/↓`, Codex `Ctrl/Cmd+Alt/Option+[/]` |
 | **Options** | New conversation | |
-| **Create** | `Alt + Tab` switch window | Quick hop to non-Agent apps and back |
-| **L3 (Left Stick Click)** | Reference chat history (`Ctrl+L`) | Antigravity-only default binding |
+| **Create** | Switch to previous window | Win `Alt+Tab` / macOS previous-app toggle |
+| **L3 (Left Stick Click)** | Reference chat history (`Ctrl/Cmd+L`) | Antigravity-only default binding |
 | **Mute** | Lock / Unlock controller | Orange LED indicator |
 | **L1 + Options** | Jump to conversation bottom | Auto-marks viewed |
-| **L1 + Create** | Clear current input box | `Ctrl+A` → `Backspace` |
+| **L1 + Create** | Clear current input box | `Ctrl/Cmd+A` → `Backspace` |
 | **R1 + × / ○ / △** | Quick Phrases 1–3 | Lossless clipboard paste |
 | **R1 + Options** | Toggle window maximize / restore | Customizable per app |
 | **R1 + Create** | Toggle Keymap Cheatsheet | Press again or `×` to close |
+
+---
+
+## Quick Start (macOS — Apple Silicon)
+
+### Option 1: Standalone `.app` (No Python required)
+1. Download `DualSenseAgentController-macOS-arm64.dmg` (or `.zip`) from [Releases](https://github.com/yiqianjiu/dualsense-agent-controller/releases) and drag **`DualSenseAgentController.app`** into **Applications**.
+2. Pair your Sony PS5 DualSense controller via macOS Bluetooth.
+3. Launch **`DualSenseAgentController`** from Spotlight (`Cmd + Space`) — it runs silently in the menu bar (`LSUIElement`) with on-demand subprocess GUI windows.
+4. **First-run permission**: Enable **`DualSenseAgentController`** in **System Settings → Privacy & Security → Accessibility** (and allow `System Events` Automation on first window switch/maximize).
+
+### Option 2: Run from Source (Python 3.11+)
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/python main.py
+```
 
 ---
 
@@ -77,8 +94,9 @@ Download `DualSenseAgentController.exe` from the [Releases](https://github.com/y
 
 ## Roadmap & Cross-Platform Support
 
-- **v1.0 (Current)**: Native Windows 10/11 support with Antigravity, Codex (ChatGPT desktop), DeepSeek Harness (DSH), and generic custom desktop apps.
-- **Future**: Abstract `win_control.py` into a pluggable platform layer for macOS (Quartz/AppleScript) and Linux (X11) support. Contributions are welcome—see [CONTRIBUTING.md](./CONTRIBUTING.md)!
+- **v1.0**: Native Windows 10/11 support with Antigravity, Codex (ChatGPT desktop), DeepSeek Harness (DSH), and generic custom desktop apps.
+- **v1.1 (Current)**: Unified `src/platform/` abstraction + native **macOS (Apple Silicon)** support (Quartz/AppKit window control, CGEvent input, `NSPasteboard` lossless clipboard, `LaunchAgents` autostart, on-demand subprocess GUI, and automated `macos-latest` DMG/ZIP release pipeline).
+- **Future**: Linux (X11/Wayland) platform backend. Contributions are welcome—see [CONTRIBUTING.md](./CONTRIBUTING.md)!
 
 ---
 

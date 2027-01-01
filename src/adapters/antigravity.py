@@ -6,9 +6,10 @@ import time
 from pathlib import Path
 from typing import Any
 
-from src import win_control
+from src import platform as os_control
 from src.adapters.base import AgentState
 from src.adapters.generic import GenericDesktopAdapter
+from src.platform import IS_MACOS, PRIMARY_MOD
 
 BRAIN_DIR = Path.home() / ".gemini" / "antigravity" / "brain"
 
@@ -149,24 +150,25 @@ class AntigravityAdapter(GenericDesktopAdapter):
     def execute(self, action: str, payload: dict[str, Any] | None = None) -> bool:
         if action == "jump_bottom":
             self.mark_viewed()
+            fallback_jb = ("cmd", "down") if IS_MACOS else ("ctrl", "end")
             if self.cfg.get("action_hotkeys", {}).get(action):
-                return self.run_configured_action(action, ("ctrl", "end"))
-            fg = win_control.get_foreground_window_info()
+                return self.run_configured_action(action, fallback_jb)
+            fg = os_control.get_foreground_window_info()
             if fg and self.matches_window(fg):
-                return win_control.scroll_window_to_bottom(fg.hwnd)
-            return self.run_configured_action(action, ("ctrl", "end"))
+                return os_control.scroll_window_to_bottom(fg.hwnd)
+            return self.run_configured_action(action, fallback_jb)
 
         ag_defaults: dict[str, tuple[str, ...]] = {
             "approve": ("enter",),
             "reject": ("esc",),
-            "send_message": ("ctrl", "enter"),
-            "stop_current": ("ctrl", "d"),
-            "new_chat": ("ctrl", "shift", "l"),
+            "send_message": (PRIMARY_MOD, "enter"),
+            "stop_current": ("ctrl", "c") if IS_MACOS else ("ctrl", "d"),
+            "new_chat": (PRIMARY_MOD, "shift", "l"),
             "prev_session": ("alt", "up"),
             "next_session": ("alt", "down"),
-            "node_jump_up": ("ctrl", "alt", "oem_4"),
-            "node_jump_down": ("ctrl", "alt", "oem_6"),
-            "reference_history": ("ctrl", "l"),
+            "node_jump_up": (PRIMARY_MOD, "alt", "oem_4"),
+            "node_jump_down": (PRIMARY_MOD, "alt", "oem_6"),
+            "reference_history": (PRIMARY_MOD, "l"),
         }
         if action in ag_defaults:
             if action == "send_message":

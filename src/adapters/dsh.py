@@ -4,9 +4,10 @@ import time
 from pathlib import Path
 from typing import Any
 
-from src import win_control
+from src import platform as os_control
 from src.adapters.base import AgentState
 from src.adapters.generic import GenericDesktopAdapter
+from src.platform import PRIMARY_MOD
 
 DSH_LEDGER = Path.home() / ".dsh" / "storages" / "cost-meter" / "ledger.json"
 DSH_HEARTBEAT = Path.home() / ".dsh" / ".workbuddy-host-heartbeat.json"
@@ -29,7 +30,7 @@ class DshAdapter(GenericDesktopAdapter):
             return self._state
 
         now = time.time()
-        title = win_control.get_window_title(hwnd).lower()
+        title = os_control.get_window_title(hwnd).lower()
 
         # Check explicit title cues for approval / waiting prompts
         if any(k in title for k in ("确认", "批准", "等待", "approval", "confirm")):
@@ -73,24 +74,24 @@ class DshAdapter(GenericDesktopAdapter):
         if action == "stop_current":
             if self.cfg.get("action_hotkeys", {}).get(action):
                 return self.run_configured_action(action, ("esc",))
-            win_control.send_hotkey("esc")
-            time.sleep(0.08)
-            win_control.send_hotkey("esc")
+            os_control.send_hotkey("esc")
+            time.sleep(0.16)
+            os_control.send_hotkey("esc")
             return True
 
         if action in ("node_jump_up", "node_jump_down"):
             if self.cfg.get("action_hotkeys", {}).get(action):
                 return self.run_configured_action(action, ("pgup" if action == "node_jump_up" else "pgdn",))
-            fg = win_control.get_foreground_window_info()
+            fg = os_control.get_foreground_window_info()
             if fg and self.matches_window(fg):
-                return win_control.scroll_window_step(fg.hwnd, 960 if action == "node_jump_up" else -960)
+                return os_control.scroll_window_step(fg.hwnd, 960 if action == "node_jump_up" else -960)
             return False
 
         defaults: dict[str, tuple[str, ...]] = {
             "approve": ("enter",),
             "reject": ("esc",),
             "send_message": ("enter",),
-            "new_chat": ("ctrl", "n"),
+            "new_chat": (PRIMARY_MOD, "n"),
             "prev_session": ("ctrl", "shift", "tab"),
             "next_session": ("ctrl", "tab"),
             "node_jump_up": ("alt", "up"),

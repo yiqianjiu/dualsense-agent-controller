@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import struct
+import sys
 import threading
 import time
 import zlib
@@ -230,6 +231,15 @@ def find_dualsense_bt_path() -> bytes | None:
     """Find Sony DualSense Bluetooth HID path strictly by VID/PID, ignoring virtual controllers."""
     candidates = hid.enumerate(SONY_VID, DUALSENSE_PID)
     if not candidates:
+        return None
+    if sys.platform == "darwin":
+        # macOS hidapi reports bus_type == 2 (HID_API_BUS_BLUETOOTH) and interface_number == -1
+        for info in candidates:
+            if info.get("bus_type") == 2 and info.get("usage_page") == 0x0001 and info.get("usage") == 0x0005:
+                return info["path"]
+        for info in candidates:
+            if info.get("bus_type") == 2 or info.get("interface_number") == -1:
+                return info["path"]
         return None
     # Prefer Bluetooth HID service path (00001124) with Game Pad usage
     for info in candidates:

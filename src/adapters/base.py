@@ -3,7 +3,7 @@ from __future__ import annotations
 from enum import Enum
 from typing import Any
 
-from src.win_control import WindowInfo
+from src.platform import WindowInfo
 
 
 class AgentState(Enum):
@@ -72,14 +72,14 @@ class AgentAdapter:
         hwnd: int | None = None,
     ) -> bool:
         """Priority: 1) Custom hotkey -> 2) Default hotkey."""
-        from src import win_control
+        from src import platform as os_control
 
         custom_hk = self.cfg.get("action_hotkeys", {}).get(action_key)
         if isinstance(custom_hk, list) and custom_hk:
-            win_control.send_hotkey(*[str(k) for k in custom_hk])
+            os_control.send_hotkey(*[str(k) for k in custom_hk])
             return True
         if default_hotkey:
-            win_control.send_hotkey(*default_hotkey)
+            os_control.send_hotkey(*default_hotkey)
             return True
         return False
 

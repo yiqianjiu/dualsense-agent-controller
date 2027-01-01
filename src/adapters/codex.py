@@ -5,9 +5,10 @@ import time
 from pathlib import Path
 from typing import Any
 
-from src import win_control
+from src import platform as os_control
 from src.adapters.base import AgentState
 from src.adapters.generic import GenericDesktopAdapter
+from src.platform import IS_MACOS, PRIMARY_MOD
 
 CODEX_SESSIONS_DIR = Path.home() / ".codex" / "sessions"
 
@@ -150,21 +151,33 @@ class CodexAdapter(GenericDesktopAdapter):
     def execute(self, action: str, payload: dict[str, Any] | None = None) -> bool:
         if action == "jump_bottom":
             self.mark_viewed()
+            fallback_jb = ("cmd", "down") if IS_MACOS else ("ctrl", "end")
             if self.cfg.get("action_hotkeys", {}).get(action):
-                return self.run_configured_action(action, ("ctrl", "end"))
-            fg = win_control.get_foreground_window_info()
+                return self.run_configured_action(action, fallback_jb)
+            fg = os_control.get_foreground_window_info()
             if fg and self.matches_window(fg):
-                return win_control.scroll_window_to_bottom(fg.hwnd)
-            return self.run_configured_action(action, ("ctrl", "end"))
+                return os_control.scroll_window_to_bottom(fg.hwnd)
+            return self.run_configured_action(action, fallback_jb)
+
+        if action == "stop_current":
+            if self.cfg.get("action_hotkeys", {}).get(action):
+                return self.run_configured_action(action, ("esc",))
+            if IS_MACOS:
+                os_control.send_hotkey("esc")
+                time.sleep(0.16)
+                os_control.send_hotkey("esc")
+                return True
+            os_control.send_hotkey("esc")
+            return True
 
         defaults: dict[str, tuple[str, ...]] = {
             "approve": ("enter",),
             "reject": ("esc",),
-            "send_message": ("ctrl", "enter"),
+            "send_message": (PRIMARY_MOD, "enter"),
             "stop_current": ("esc",),
-            "new_chat": ("ctrl", "n"),
-            "prev_session": ("ctrl", "alt", "oem_4"),
-            "next_session": ("ctrl", "alt", "oem_6"),
+            "new_chat": (PRIMARY_MOD, "n"),
+            "prev_session": (PRIMARY_MOD, "alt", "oem_4"),
+            "next_session": (PRIMARY_MOD, "alt", "oem_6"),
             "node_jump_up": ("alt", "up"),
             "node_jump_down": ("alt", "down"),
         }
