@@ -1,0 +1,105 @@
+{
+  "version": 1,
+  "general": {
+    "autostart": false,
+    "poll_interval_sec": 1.5
+  },
+  "hardware": {
+    "vibration_enabled": true,
+    "vibration_strength": 0.55,
+    "led_brightness": 0.65,
+    "stick_deadzone": 0.18,
+    "scroll_speed": 1.0,
+    "cursor_sensitivity": 1.0,
+    "touchpad_mode": "cursor"
+  },
+  "phrases": [
+    {
+      "id": "phrase_1",
+      "name": "继续",
+      "text": "继续",
+      "auto_send": true
+    },
+    {
+      "id": "phrase_2",
+      "name": "确认执行",
+      "text": "确认无误，请执行",
+      "auto_send": true
+    },
+    {
+      "id": "phrase_3",
+      "name": "重新检查",
+      "text": "请重新检查一遍，向我汇报",
+      "auto_send": true
+    }
+  ],
+  "default_bindings": {
+    "single": {
+      "circle": "approve",
+      "cross": "reject",
+      "triangle": "send_message",
+      "square": "stop_current",
+      "dpad_up": "option_up",
+      "dpad_down": "option_down",
+      "dpad_left": "prev_agent",
+      "dpad_right": "next_agent",
+      "options": "new_chat",
+      "create": "alt_tab",
+      "mute": "toggle_lock",
+      "l2": "prev_session",
+      "r2": "next_session",
+      "touchpad_click": "mouse_left"
+    },
+    "l1": {
+      "touchpad_click": "mouse_right",
+      "options": "jump_bottom",
+      "create": "clear_input"
+    },
+    "r1": {
+      "cross": "phrase_1",
+      "circle": "phrase_2",
+      "triangle": "phrase_3",
+      "options": "toggle_maximize",
+      "create": "open_cheatsheet"
+    }
+  },
+  "agents": [
+    {
+      "id": "antigravity",
+      "name": "Antigravity",
+      "adapter": "antigravity",
+      "process_names": ["Antigravity.exe"],
+      "title_keywords": ["Antigravity"],
+      "exclude_titles": ["stateBar"],
+      "player_led": 1,
+      "enabled": true,
+      "bindings": {
+        "single": {
+          "l3": "reference_history"
+        }
+      }
+    },
+    {
+      "id": "codex",
+      "name": "Codex (ChatGPT)",
+      "adapter": "codex",
+      "process_names": ["Codex.exe", "ChatGPT.exe"],
+      "title_keywords": ["Codex", "ChatGPT"],
+      "exclude_titles": [],
+      "player_led": 2,
+      "enabled": true,
+      "bindings": {}
+    },
+    {
+      "id": "dsh",
+      "name": "DSH (DeepSeek Harness)",
+      "adapter": "dsh",
+      "process_names": ["DeepSeek Harness.exe", "DSH.exe", "dsh.exe"],
+      "title_keywords": ["DeepSeek Harness", "DSH"],
+      "exclude_titles": [],
+      "player_led": 3,
+      "enabled": true,
+      "bindings": {}
+    }
+  ]
+}
